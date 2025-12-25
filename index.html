@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>防災タイプ診断</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+:root{
+  --bg:#FFF8E7;
+  --card:#ffffff;
+  --text:#222;
+  --muted:#666;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  font-family:-apple-system,BlinkMacSystemFont,"Noto Sans JP",sans-serif;
+  background:var(--bg);
+  color:var(--text);
+  padding:20px;
+}
+.card{
+  max-width:900px;
+  margin:0 auto 20px;
+  background:var(--card);
+  border-radius:20px;
+  padding:22px;
+  box-shadow:0 10px 24px rgba(0,0,0,.08);
+}
+.center{text-align:center}
+.hidden{display:none}
+
+button{
+  width:100%;
+  padding:14px;
+  margin-top:12px;
+  border:none;
+  border-radius:14px;
+  font-size:16px;
+  font-weight:800;
+  background:linear-gradient(135deg,#FF9A5A,#FF7A18);
+  color:#fff;
+  cursor:pointer;
+}
+
+.question{font-size:20px;font-weight:800;margin:12px 0}
+.choices{display:grid;gap:12px}
+.progress{font-size:13px;color:var(--muted)}
+.pill{
+  display:inline-block;
+  padding:6px 14px;
+  border-radius:999px;
+  background:rgba(77,182,172,.15);
+  font-weight:700;
+  font-size:13px;
+}
+
+.stats{display:grid;gap:12px;margin-top:14px}
+.stat{background:#fafafa;border-radius:14px;padding:14px;font-weight:700}
+.stat strong{display:block;margin-bottom:6px}
+
+.message{
+  margin-top:14px;
+  background:rgba(255,255,255,.75);
+  padding:14px;
+  border-radius:14px;
+  font-weight:700;
+}
+
+.chartWrap{
+  position:relative;
+  width:100%;
+  height:320px;
+  margin:10px auto 0;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+}
+
+</style>
+</head>
+
+<body>
+
+<div id="start" class="card center">
+  <h1>防災タイプ診断</h1>
+  <p class="progress">あなたの「準備・知識・行動」の特徴をチェックします</p>
+  <button onclick="start()">はじめる</button>
+</div>
+
+<div id="quiz" class="card hidden">
+  <div class="progress" id="progress"></div>
+  <div class="pill" id="tag"></div>
+  <div class="question" id="question"></div>
+  <div class="choices" id="choices"></div>
+
+  <div style="display:flex; gap:10px; margin-top:16px;">
+    <button onclick="goBack()" style="background:#ccc;color:#222;">
+      ひとつ前に戻る
+    </button>
+    <button onclick="goTop()" style="background:#eee;color:#222;">
+      トップに戻る
+    </button>
+  </div>
+</div>
+
+
+<div id="result" class="card hidden center">
+  <h2>診断結果</h2>
+
+  <div class="chartWrap">
+    <canvas id="radar"></canvas>
+  </div>
+
+  <div class="stats">
+    <div class="stat">準備：<span id="pPrep"></span></div>
+    <div class="stat">知識：<span id="pKnow"></span></div>
+    <div class="stat">行動：<span id="pAct"></span></div>
+  </div>
+
+  <div class="message" id="message"></div>
+  <div id="detailComments" class="stats"></div>
+
+  <div id="bagLink" class="hidden">
+    <div class="message">
+      準備の面で、少し不安が見られました。<br>
+      非常持ち出し袋の準備状況をチェックできる診断があります。
+    </div>
+    <button onclick="openBagCheck()">非常袋診断をチェックする</button>
+  </div>
+
+  <button onclick="location.reload()">もう一度</button>
+</div>
+
+<script>
+const EMERGENCY_BAG_URL = "https://example.com";
+
+/* ===== 質問34問：完全定義 ===== */
+const questions = [
+  // 準備11
+  {t:"prep",g:"準備",q:"自分が行く避難所の場所を知っていますか？",c:[[1,"正確に知っている"],[0.5,"だいたい"],[0,"分からない"]]},
+  {t:"prep",g:"準備",q:"その避難所に実際に行ったことはありますか？",c:[[1,"行った"],[0.5,"近くまで"],[0,"ない"]]},
+  {t:"prep",g:"準備",q:"非常持ち出し袋を準備していますか？",c:[[1,"すぐ持ち出せる"],[0.5,"一部"],[0,"ない"]]},
+  {t:"prep",g:"準備",q:"非常持ち出し袋の置き場所を言えますか？",c:[[1,"言える"],[0.5,"だいたい"],[0,"分からない"]]},
+  {t:"prep",g:"準備",q:"非常持ち出し袋の中身を把握していますか？",c:[[1,"把握"],[0.5,"一部"],[0,"していない"]]},
+  {t:"prep",g:"準備",q:"必要な水や食料の量を考えたことがありますか？",c:[[1,"具体的に"],[0.5,"少し"],[0,"ない"]]},
+  {t:"prep",g:"準備",q:"家族と災害時の行動を話し合いましたか？",c:[[1,"ある"],[0.5,"少し"],[0,"ない"]]},
+  {t:"prep",g:"準備",q:"災害時の連絡方法を決めていますか？",c:[[1,"決めている"],[0.5,"なんとなく"],[0,"決めていない"]]},
+  {t:"prep",g:"準備",q:"一人で被災した場合を想定していますか？",c:[[1,"具体的に"],[0.5,"少し"],[0,"ない"]]},
+  {t:"prep",g:"準備",q:"口腔ケア用品はありますか？",c:[[1,"ある"],[0.5,"必要"],[0,"ない"]]},
+  {t:"prep",g:"準備",q:"自分の病気や治療内容を説明できますか？",c:[[1,"できる"],[0.5,"少し"],[0,"できない"],[1,"病気なし"]]},
+
+  // 知識10
+  {t:"knowledge",g:"知識",q:"「災害関連死」という言葉を知っていますか？",c:[[1,"知っている"],[0,"知らない"]]},
+  {t:"knowledge",g:"知識",q:"申請・認定制度を知っていますか？",c:[[1,"知っている"],[0,"知らない"]]},
+  {t:"knowledge",g:"知識",q:"支援につながる可能性を知っていますか？",c:[[1,"知っている"],[0,"知らない"]]},
+  {t:"knowledge",g:"知識",q:"心理的要因も含まれると知っていますか？",c:[[1,"知っている"],[0,"知らない"]]},
+  {t:"knowledge",g:"知識",q:"口腔内悪化と肺炎の関係を知っていますか？",c:[[1,"知っている"],[0,"知らない"]]},
+  {t:"knowledge",g:"知識",q:"避難生活では水分補給が重要だと知っていますか？",c:[[1,"知っている"],[0,"知らない"]]},
+  {t:"knowledge",g:"知識",q:"ペットボトル照明を知っていますか？",c:[[1,"知っている"],[0,"知らない"]]},
+  {t:"knowledge",g:"知識",q:"新聞紙と袋で食器が作れると知っていますか？",c:[[1,"知っている"],[0,"知らない"]]},
+  {t:"knowledge",g:"知識",q:"レインコートで寒さ対策できると知っていますか？",c:[[1,"知っている"],[0,"知らない"]]},
+  {t:"knowledge",g:"知識",q:"段ボールの活用法を知っていますか？",c:[[1,"知っている"],[0,"知らない"]]},
+
+  // 行動13
+  {t:"action",g:"行動",q:"地震時に頭を守れますか？",c:[[1,"できる"],[0.5,"不安"],[0,"できない"]]},
+  {t:"action",g:"行動",q:"体調不良を周囲に伝えられますか？",c:[[1,"伝えられる"],[0.5,"不安"],[0,"伝えられない"]]},
+  {t:"action",g:"行動",q:"困ったとき相談できますか？",c:[[1,"できる"],[0.5,"不安"],[0,"できない"]]},
+  {t:"action",g:"行動",q:"他人の異変を伝えられますか？",c:[[1,"できる"],[0.5,"不安"],[0,"できない"]]},
+  {t:"action",g:"行動",q:"助けを求められますか？",c:[[1,"できる"],[0.5,"不安"],[0,"できない"]]},
+  {t:"action",g:"行動",q:"指示を落ち着いて聞けますか？",c:[[1,"聞ける"],[0.5,"不安"],[0,"聞けない"]]},
+  {t:"action",g:"行動",q:"体調変化に気づけますか？",c:[[1,"気づける"],[0.5,"不安"],[0,"気づけない"]]},
+  {t:"action",g:"行動",q:"口腔ケアを意識できますか？",c:[[1,"できる"],[0.5,"不安"],[0,"できない"]]},
+  {t:"action",g:"行動",q:"医療について相談できますか？",c:[[1,"できる"],[0.5,"不安"],[0,"できない"]]},
+  {t:"action",g:"行動",q:"台風時に外出を控えられますか？",c:[[1,"控えられる"],[0.5,"不安"],[0,"控えられない"]]},
+  {t:"action",g:"行動",q:"危険な場所を避けられますか？",c:[[1,"できる"],[0.5,"不安"],[0,"できない"]]},
+  {t:"action",g:"行動",q:"避難情報を確認できますか？",c:[[1,"できる"],[0.5,"不安"],[0,"できない"]]},
+  {t:"action",g:"行動",q:"地域の災害情報を確認できますか？",c:[[1,"できる"],[0.5,"不安"],[0,"できない"]]},
+];
+
+let i=0, score={prep:0,knowledge:0,action:0}, max={prep:0,knowledge:0,action:0}, chart;
+const history = [];
+
+
+function start(){
+  document.getElementById("start").classList.add("hidden");
+  document.getElementById("quiz").classList.remove("hidden");
+  show();
+}
+function show(){
+  const q=questions[i];
+  document.getElementById("progress").textContent=`${i+1}/${questions.length}`;
+  document.getElementById("tag").textContent=q.g;
+  document.getElementById("question").textContent=q.q;
+  const c=document.getElementById("choices"); c.innerHTML="";
+  q.c.forEach(o=>{
+    const b=document.createElement("button");
+    b.textContent=o[1];
+    b.onclick = ()=>{
+      history.push({ index:i, type:q.t, value:o[0] });
+      score[q.t] += o[0];
+      max[q.t] += 1;
+      i++;
+      i < questions.length ? show() : result();
+    };
+
+    c.appendChild(b);
+  });
+}
+function rate(t){return Math.round((score[t]/max[t])*100)||0;}
+
+function goBack(){
+  if(history.length === 0) return;
+
+  const last = history.pop();
+  i = last.index;
+  score[last.type] -= last.value;
+  max[last.type] -= 1;
+
+  show();
+}
+
+function goTop(){
+  if(!confirm("診断を最初からやり直しますか？")) return;
+
+  i = 0;
+  history.length = 0;
+  score = {prep:0, knowledge:0, action:0};
+  max   = {prep:0, knowledge:0, action:0};
+
+  document.getElementById("quiz").classList.add("hidden");
+  document.getElementById("result").classList.add("hidden");
+  document.getElementById("start").classList.remove("hidden");
+}
+
+
+function buildDetailComments(p,k,a){
+  const list=[];
+  if(p<50) list.push({title:"準備",text:"持ち出し袋や避難所など、まず1つだけ決めてみましょう。"});
+  if(k<50) list.push({title:"知識",text:"知るだけで防げるリスクがあります。気になった言葉を1つ調べてみましょう。"});
+  if(a<50) list.push({title:"行動",text:"困ったら相談していいと、平常時に意識しておくことが大切です。"});
+  return list;
+}
+
+function openBagCheck(){ window.open(EMERGENCY_BAG_URL,"_blank"); }
+
+function result(){
+  document.getElementById("quiz").classList.add("hidden");
+  document.getElementById("result").classList.remove("hidden");
+
+  const p=rate("prep"),k=rate("knowledge"),a=rate("action");
+  document.getElementById("pPrep").textContent=p+"%";
+  document.getElementById("pKnow").textContent=k+"%";
+  document.getElementById("pAct").textContent=a+"%";
+
+  document.getElementById("message").textContent =
+    "結果は評価ではありません。気になったところを1つだけ意識してみてください。";
+
+  const wrap=document.getElementById("detailComments");
+  wrap.innerHTML="";
+  buildDetailComments(p,k,a).forEach(d=>{
+    const e=document.createElement("div");
+    e.className="stat";
+    e.innerHTML=`<strong>${d.title}</strong>${d.text}`;
+    wrap.appendChild(e);
+  });
+
+  document.getElementById("bagLink").classList.toggle("hidden",p>=50);
+
+  chart=new Chart(document.getElementById("radar"),{
+    type:"radar",
+    data:{labels:["準備","知識","行動"],datasets:[{data:[p,k,a],backgroundColor:"rgba(255,140,66,.3)"}]},
+    options:{scales:{r:{min:0,max:100}}}
+  });
+}
+</script>
+
+</body>
+</html>
